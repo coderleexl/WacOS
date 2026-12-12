@@ -1,0 +1,4 @@
+802-11-wireless.ssid:Office\:Lab\\WiFi
+802-11-wireless.bssid:--
+802-11-wireless-security.key-mgmt:wpa-psk
+connection.interface-name:--

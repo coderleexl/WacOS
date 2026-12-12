@@ -1,0 +1,2 @@
+Device 02:00:00:00:10:01 Studio Headphones
+Device 02:00:00:00:10:02 你好 Keyboard

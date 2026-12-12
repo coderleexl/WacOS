@@ -1,0 +1,2 @@
+11111111-2222-3333-4444-555555555555:802-11-wireless:Work\: Named Profile
+aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee:802-3-ethernet:Wired connection

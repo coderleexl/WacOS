@@ -1,0 +1,22 @@
+[package]
+name = "wacos-genie-check"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+eframe = { version = "=0.33.3", default-features = false, features = ["default_fonts", "glow", "x11"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+serde_json = "1"
+
+[profile.dev]
+debug = 1
+
+[workspace]
+
+[[bin]]
+name = "wacos-genie-check"
+path = "harness.rs"
+
+[[bin]]
+name = "wacos-genie-cache-check"
+path = "cache_harness.rs"

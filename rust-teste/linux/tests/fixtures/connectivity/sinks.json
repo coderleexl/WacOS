@@ -1,0 +1,21 @@
+[
+  {
+    "index": 41,
+    "name": "alsa_output.fixture-speakers",
+    "description": "内置扬声器 \"Fixture\"",
+    "state": "RUNNING",
+    "mute": false,
+    "volume": {
+      "front-left": {"value": 32768, "value_percent": "50%"},
+      "front-right": {"value": 65536, "value_percent": "100%"}
+    }
+  },
+  {
+    "index": 42,
+    "name": "bluez_output.fixture-headphones",
+    "state": "SUSPENDED",
+    "mute": true,
+    "properties": {"device.description": "Studio: Headphones"},
+    "volume": {"mono": {"value_percent": "125%"}}
+  }
+]

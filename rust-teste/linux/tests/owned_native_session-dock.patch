@@ -1,0 +1,12 @@
+--- a/rust-teste/linux/tests/dock_native_ui.py
++++ b/rust-teste/linux/tests/dock_native_ui.py
+@@ -1493,7 +1493,8 @@
+                '--application', args.application]
+     if args.wm_effects:
+         command.append('--wm-effects')
+-    return subprocess.run(command, timeout=240).returncode
++    from owned_native_session import run_owned_session
++    return run_owned_session(command, report_path=args.output / 'outer-session.json', timeout=240)
+ 
+ 
+ if __name__ == '__main__':

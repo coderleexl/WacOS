@@ -1,0 +1,11 @@
+[package]
+name = "wacos-backdrop-check"
+version = "0.1.0"
+edition = "2021"
+[workspace]
+[dependencies]
+x11rb = { version = "=0.13.2", features = ["composite", "render", "shape"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+[[bin]]
+name = "wacos-backdrop-check"
+path = "harness.rs"

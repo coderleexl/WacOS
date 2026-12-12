@@ -1,0 +1,10 @@
+{
+  "status": "prepared; not run; Dock patch not applied",
+  "dock_source_sha256_at_patch_preparation": "b1f8a37e49bdbce0815c7ddfad6a4fc121e29c939cea8e062eb29e0e4aa71401",
+  "sha256": {
+    "tests/owned_native_session.py": "9b66d0289d37e44672ef2c0001455d74c70a9bd1afe0b663e6e8bae99d54aa85",
+    "tests/test_owned_native_session.py": "15e8141271d1a09f938fe87d0498d387d4b0970b398b352c95eda52d124ee3dd",
+    "tests/owned_native_session.md": "0d1bd77d724838de1d70013a255ae75d4e4d891c32bfd8d9b78e7dd2001f1118",
+    "tests/owned_native_session-dock.patch": "71bff05d5b8b6c9fe6fd61592a75f42b7192f1576baed3aae3e2969c3abdf65c"
+  }
+}
