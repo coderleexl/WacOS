@@ -169,6 +169,9 @@ pub struct WacOSShell {
     mag_amount: f32,
     pointer: Option<[f32; 2]>,
     last_dock_x: f32,
+    dock_hover_zone: Option<[f32; 4]>,
+    was_over_dock: bool,
+    last_clock: String,
     pub(crate) reduced: bool,
     last_frame: Instant,
     started: Instant,
@@ -223,7 +226,7 @@ impl WacOSShell {
         }
 
         // Background 2 Hz tick keeps clock, system status, notifications, connectivity,
-        // and X11 window attention fresh without busy-spinning the GPU when idle.
+        // and window state fresh, repainting only when visible state actually changes.
         cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor()
@@ -231,8 +234,9 @@ impl WacOSShell {
                     .await;
                 let keep_going = this
                     .update(cx, |shell, cx| {
-                        shell.poll_background();
-                        cx.notify();
+                        if shell.poll_background(cx) {
+                            cx.notify();
+                        }
                     })
                     .is_ok();
                 if !keep_going {
@@ -241,6 +245,8 @@ impl WacOSShell {
             }
         })
         .detach();
+
+        let (initial_clock, _) = format_clock(&settings);
 
         Self {
             focus,
@@ -287,6 +293,9 @@ impl WacOSShell {
             mag_amount: 0.0,
             pointer: None,
             last_dock_x: 0.0,
+            dock_hover_zone: None,
+            was_over_dock: false,
+            last_clock: initial_clock,
             reduced,
             last_frame: now,
             started: now,
@@ -358,10 +367,10 @@ impl WacOSShell {
         }
     }
 
-    fn sync_shared_settings(&mut self) {
+    fn sync_shared_settings(&mut self) -> bool {
         let rev = self.shared.revision();
         if rev == self.last_settings_rev {
-            return;
+            return false;
         }
         self.settings = self.shared.snapshot();
         self.last_settings_rev = rev;
@@ -371,6 +380,7 @@ impl WacOSShell {
             self.control_edit = ControlEdit::new(self.settings.control_layout.as_deref());
         }
         let _ = self.images.wallpaper(self.settings.dark);
+        true
     }
 
     fn dismiss_host_menu(&mut self) {
@@ -489,12 +499,30 @@ impl WacOSShell {
         self.trigger_attention(&target.id, Some(&ev));
     }
 
-    fn poll_background(&mut self) {
-        self.sync_shared_settings();
+    fn poll_background(&mut self, cx: &mut Context<Self>) -> bool {
+        if let Some(limit) = self.quit_after
+            && self.started.elapsed() >= limit
+        {
+            cx.quit();
+            return false;
+        }
+
+        let mut dirty = self.sync_shared_settings();
+        let controls_visible =
+            self.transition.panel == Panel::Controls && self.transition.animation.is_visible();
+
+        let (clock, _) = format_clock(&self.settings);
+        if clock != self.last_clock {
+            self.last_clock = clock;
+            dirty = true;
+        }
 
         // 1. Drain desktop notifications (D-Bus org.freedesktop.Notifications.Notify)
         if let Some(monitor) = &self.notification_monitor {
             let events = monitor.drain();
+            if !events.is_empty() {
+                dirty = true;
+            }
             for ev in events {
                 let matched = match_notification_to_app(&ev, &self.apps)
                     .unwrap_or_else(|| catalog::FINDER_ID.to_owned());
@@ -509,6 +537,9 @@ impl WacOSShell {
                     self.connectivity = status;
                     self.connectivity_request = None;
                     self.last_connectivity = Instant::now();
+                    if controls_visible {
+                        dirty = true;
+                    }
                 }
                 Err(mpsc::TryRecvError::Disconnected) => self.connectivity_request = None,
                 Err(mpsc::TryRecvError::Empty) => {}
@@ -525,10 +556,12 @@ impl WacOSShell {
                     self.connectivity_action = None;
                     self.connectivity_request = Some(ConnectivityStatus::request());
                     self.system_request = Some(SystemStatus::request());
+                    dirty = true;
                 }
                 Ok(Err(err)) => {
                     self.set_status(format!("操作失败：{err}"));
                     self.connectivity_action = None;
+                    dirty = true;
                 }
                 Err(mpsc::TryRecvError::Disconnected) => self.connectivity_action = None,
                 Err(mpsc::TryRecvError::Empty) => {}
@@ -539,10 +572,12 @@ impl WacOSShell {
                 Ok(Ok(path)) => {
                     self.set_status(format!("截屏已保存：{}", path.display()));
                     self.screenshot_result = None;
+                    dirty = true;
                 }
                 Ok(Err(err)) => {
                     self.set_status(err);
                     self.screenshot_result = None;
+                    dirty = true;
                 }
                 Err(mpsc::TryRecvError::Disconnected) => self.screenshot_result = None,
                 Err(mpsc::TryRecvError::Empty) => {}
@@ -552,9 +587,13 @@ impl WacOSShell {
         if let Some(rx) = &self.system_request {
             match rx.try_recv() {
                 Ok(status) => {
+                    let changed = system_status_changed(&self.system, &status);
                     self.system = status;
                     self.system_request = None;
                     self.last_system = Instant::now();
+                    if changed {
+                        dirty = true;
+                    }
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
                     self.system_request = None;
@@ -569,11 +608,13 @@ impl WacOSShell {
                     self.system_action = None;
                     self.volume_draft = None;
                     self.last_system = Instant::now();
+                    dirty = true;
                 }
                 Ok(Err(err)) => {
                     self.set_status(err);
                     self.system_action = None;
                     self.volume_draft = None;
+                    dirty = true;
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
                     self.system_action = None;
@@ -609,10 +650,16 @@ impl WacOSShell {
                     if any_rebounced {
                         self.last_demand_rebounce = Instant::now();
                     }
+                    let windows_changed = snapshot.windows != self.windows.windows
+                        || snapshot.active_window != self.windows.active_window
+                        || any_rebounced;
                     self.demanding_windows = current_demanding;
                     self.windows = snapshot;
                     self.window_request = None;
                     self.last_windows = Instant::now();
+                    if windows_changed {
+                        dirty = true;
+                    }
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
                     self.window_request = None;
@@ -620,11 +667,21 @@ impl WacOSShell {
                 Err(mpsc::TryRecvError::Empty) => {}
             }
         }
-        let controls_visible =
-            self.transition.panel == Panel::Controls && self.transition.animation.is_visible();
+        let prev_controls_state = controls_visible.then(|| {
+            (
+                format!("{:?}", self.control_services.media),
+                format!("{:?}", self.control_services.brightness),
+            )
+        });
         let _ = self
             .control_services
             .poll(controls_visible, self.system_action.is_some());
+        if let Some((prev_media, prev_brightness)) = prev_controls_state
+            && (format!("{:?}", self.control_services.media) != prev_media
+                || format!("{:?}", self.control_services.brightness) != prev_brightness)
+        {
+            dirty = true;
+        }
 
         if controls_visible
             && self.connectivity_request.is_none()
@@ -640,7 +697,10 @@ impl WacOSShell {
         {
             self.system_request = Some(SystemStatus::request());
         }
-        if self.window_request.is_none() && self.last_windows.elapsed() >= Duration::from_millis(if self.hosted { 350 } else { 2000 }) {
+        if self.window_request.is_none()
+            && self.last_windows.elapsed()
+                >= Duration::from_millis(if self.hosted { 350 } else { 2000 })
+        {
             let identities: Vec<_> = self.apps.iter().map(app_identity).collect();
             self.window_request = Some(WindowSnapshot::request(identities));
         }
@@ -648,7 +708,9 @@ impl WacOSShell {
             && at.elapsed() >= Duration::from_secs(4)
         {
             self.status = None;
+            dirty = true;
         }
+        dirty
     }
 
     pub(crate) fn spawn_system_action(
@@ -1968,6 +2030,12 @@ impl Render for WacOSShell {
 
         let entries = self.dock_entries();
         let (dock_layout, hovered_dock) = self.compute_dock_layout(viewport, &entries, dt);
+        self.dock_hover_zone = Some([
+            dock_layout.plate.x - 16.0,
+            dock_layout.plate.x + dock_layout.plate.width + 16.0,
+            dock_layout.plate.y - 42.0,
+            viewport[1],
+        ]);
 
         // Request animation frames only while an animation is actively in flight.
         let panel_state = self.transition.sample(self.reduced);
@@ -2130,18 +2198,30 @@ impl Render for WacOSShell {
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::handle_key_down))
             .on_mouse_move(cx.listener(move |this, ev: &MouseMoveEvent, _, cx| {
-                this.pointer = Some([f32::from(ev.position.x), f32::from(ev.position.y)]);
+                let p = [f32::from(ev.position.x), f32::from(ev.position.y)];
+                this.pointer = Some(p);
+                let mut needs_repaint = false;
                 if let Some(slider) = this.dragging_slider {
                     let track_left = control_origin[0] + 44.0;
                     let track_w = PANEL_WIDTH - 88.0;
                     this.update_slider_from_pointer(
                         slider,
-                        f32::from(ev.position.x),
+                        p[0],
                         track_left,
                         track_w,
                     );
+                    needs_repaint = true;
                 }
-                cx.notify();
+                let over_dock = this.dock_hover_zone.is_some_and(|z| {
+                    p[0] >= z[0] && p[0] <= z[1] && p[1] >= z[2] && p[1] <= z[3]
+                });
+                if over_dock || this.was_over_dock || this.mag_amount > 0.001 {
+                    this.was_over_dock = over_dock;
+                    needs_repaint = true;
+                }
+                if needs_repaint {
+                    cx.notify();
+                }
             }))
             .on_mouse_up(
                 MouseButton::Left,
@@ -2473,4 +2553,17 @@ fn fallback_badge(name: &str, sz: f32) -> AnyElement {
 pub(crate) fn color_with_alpha(rgb_hex: u32, alpha: f32) -> u32 {
     let a = (alpha.clamp(0.0, 1.0) * 255.0).round() as u32;
     (rgb_hex << 8) | a
+}
+
+fn system_status_changed(old: &SystemStatus, new: &SystemStatus) -> bool {
+    old.wifi != new.wifi
+        || old.wifi_name != new.wifi_name
+        || old.bluetooth != new.bluetooth
+        || old.muted != new.muted
+        || old.unavailable != new.unavailable
+        || match (old.volume, new.volume) {
+            (Some(a), Some(b)) => (a - b).abs() > 0.005,
+            (None, None) => false,
+            _ => true,
+        }
 }
