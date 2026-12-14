@@ -37,7 +37,7 @@ pub fn open_finder_window(
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         titlebar: Some(TitlebarOptions {
-            title: Some(SharedString::from("访达 · WacOS (GPUI)")),
+            title: Some(SharedString::from(if crate::hosted() { "访达 · AIOS" } else { "访达 · WacOS (GPUI)" })),
             appears_transparent: true,
             traffic_light_position: None,
         }),

@@ -58,6 +58,12 @@ fn load_shared_settings(opts: &LaunchOptions) -> (SharedSettings, Option<String>
     (SharedSettings::new(settings, config_path), init_err)
 }
 
+// Host integration is opt-in. Standalone runs keep the upstream identity,
+// menus, shortcuts and renderer badge.
+fn hosted() -> bool {
+    std::env::var("WACOS_SESSION").as_deref() == Ok("AIOS")
+}
+
 fn main() -> Result<()> {
     let opts = LaunchOptions::parse(std::env::args().skip(1)).map_err(anyhow::Error::msg)?;
     if opts.help {
@@ -92,7 +98,7 @@ fn main() -> Result<()> {
         let options = WindowOptions {
             window_bounds: Some(window_bounds),
             titlebar: Some(TitlebarOptions {
-                title: Some(SharedString::from("WacOS Linux (GPUI · Skia)")),
+                title: Some(SharedString::from(if hosted() { "AIOS" } else { "WacOS Linux (GPUI · Skia)" })),
                 appears_transparent: true,
                 traffic_light_position: None,
             }),

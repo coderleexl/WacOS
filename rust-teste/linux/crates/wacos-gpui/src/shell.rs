@@ -157,6 +157,8 @@ pub struct WacOSShell {
     last_system: Instant,
     pub(crate) transition: Transition,
     open_menu: Option<ActiveMenu>,
+    hosted: bool,
+    panel_raised: bool,
     query: String,
     selected: usize,
     spot_category: Option<AppCategory>,
@@ -195,6 +197,9 @@ impl WacOSShell {
         let images = ImageCache::new(theme, icon_theme, settings.dark);
 
         let mut apps = catalog::discover();
+        if crate::hosted() {
+            apps.retain(|app| !matches!(app.id.as_str(), "aios-preview.desktop" | "aios-nsh.desktop"));
+        }
         apps.push(Application::settings());
         apps.push(Application::finder());
         apps.sort_by_key(|a| a.name.to_lowercase());
@@ -211,6 +216,11 @@ impl WacOSShell {
         let window_request = Some(WindowSnapshot::request(identities));
         let connectivity_request = Some(ConnectivityStatus::request());
         let notification_monitor = NotificationMonitor::spawn();
+
+        let hosted = crate::hosted();
+        if hosted {
+            Self::listen_to_host(cx);
+        }
 
         // Background 2 Hz tick keeps clock, system status, notifications, connectivity,
         // and X11 window attention fresh without busy-spinning the GPU when idle.
@@ -265,6 +275,8 @@ impl WacOSShell {
             last_system: now,
             transition: Transition::new(opts.panel),
             open_menu: None,
+            hosted,
+            panel_raised: false,
             query: String::new(),
             selected: 0,
             spot_category: None,
@@ -286,6 +298,43 @@ impl WacOSShell {
             logged_gpu: false,
             gpu_summary: String::new(),
         }
+    }
+
+    // Route compositor shortcuts into this instance, keeping the desktop's
+    // real controls, Finder and app grid in the same session and theme.
+    fn listen_to_host(cx: &mut Context<Self>) {
+        let Some(dir) = std::env::var_os("AIOS_DESKTOP") else { return };
+        let path = PathBuf::from(dir).join("desktop.sock");
+        let socket = match std::os::unix::net::UnixDatagram::bind(path) {
+            Ok(socket) => socket,
+            Err(err) => {
+                eprintln!("Unable to bind desktop actions: {err}");
+                return;
+            }
+        };
+        if socket.set_nonblocking(true).is_err() { return; }
+        cx.spawn(async move |this, cx| {
+            let mut buf = [0u8; 64];
+            loop {
+                cx.background_executor().timer(Duration::from_millis(70)).await;
+                let Ok(n) = socket.recv(&mut buf) else { continue };
+                if this.update(cx, |shell, cx| {
+                    match &buf[..n] {
+                        b"dismiss" => shell.dismiss_host_menu(),
+                        b"launcher" => shell.toggle_panel(Panel::Apps),
+                        b"search" => shell.toggle_panel(Panel::Spotlight),
+                        b"settings" => shell.toggle_panel(Panel::Controls),
+                        b"preferences" => shell.open_settings(PageId::Appearance, cx),
+                        b"files" => {
+                            let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+                            shell.open_finder(uri_for_path(&home), cx);
+                        }
+                        _ => return,
+                    }
+                    cx.notify();
+                }).is_err() { break; }
+            }
+        }).detach();
     }
 
     pub(crate) fn set_status(&mut self, msg: impl Into<String>) {
@@ -324,11 +373,22 @@ impl WacOSShell {
         let _ = self.images.wallpaper(self.settings.dark);
     }
 
+    fn dismiss_host_menu(&mut self) {
+        if self.hosted {
+            self.open_menu = None;
+            self.control_detail = None;
+            self.control_edit.close();
+            self.transition.set_visible(false, self.reduced);
+        }
+    }
+
     pub(crate) fn open_settings(&mut self, page: PageId, cx: &mut Context<Self>) {
+        self.dismiss_host_menu();
         settings_view::open_settings_window(self.shared.clone(), self.font_family, page, cx);
     }
 
     pub(crate) fn open_finder(&mut self, location: String, cx: &mut Context<Self>) {
+        self.dismiss_host_menu();
         finder_view::open_finder_window(self.shared.clone(), self.font_family, location, cx);
     }
 
@@ -580,7 +640,7 @@ impl WacOSShell {
         {
             self.system_request = Some(SystemStatus::request());
         }
-        if self.window_request.is_none() && self.last_windows.elapsed() >= Duration::from_secs(2) {
+        if self.window_request.is_none() && self.last_windows.elapsed() >= Duration::from_millis(if self.hosted { 350 } else { 2000 }) {
             let identities: Vec<_> = self.apps.iter().map(app_identity).collect();
             self.window_request = Some(WindowSnapshot::request(identities));
         }
@@ -754,6 +814,13 @@ impl WacOSShell {
             }
             DockEntry::App { app, .. } => {
                 self.bounce = Some((app.id.clone(), Instant::now()));
+                self.dismiss_host_menu();
+                if self.hosted {
+                    if let Some(win) = self.windows.for_app(&app.id).next() {
+                        let _ = window_manager::request_action(WindowAction::Activate(win.id));
+                        return;
+                    }
+                }
                 if app.id == catalog::FINDER_ID {
                     let home = PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| "/".into()));
                     self.open_finder(uri_for_path(&home), cx);
@@ -1121,7 +1188,7 @@ impl WacOSShell {
                                     cx.notify();
                                 }),
                             )
-                            .child("WacOS"),
+                            .child(if self.hosted { "AIOS" } else { "WacOS" }),
                     )
                     .child(
                         div()
@@ -1183,6 +1250,7 @@ impl WacOSShell {
                     .h_full()
                     .on_mouse_down(MouseButton::Left, |ev: &MouseDownEvent, window, cx| {
                         cx.stop_propagation();
+                        if crate::hosted() { return; }
                         if ev.click_count >= 2 {
                             window.zoom_window();
                         } else {
@@ -1204,7 +1272,20 @@ impl WacOSShell {
                             .bg(rgba(0xffffff22))
                             .text_size(px(11.0))
                             .text_color(rgba(0xffffffd8))
-                            .child("GPUI · Skia"),
+                            .id("session-badge")
+                            .when(self.hosted, |el| el.cursor_pointer()
+                                .hover(|s| s.bg(rgba(0xffffff44)))
+                                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    this.open_menu = None;
+                                    this.transition.set_visible(false, this.reduced);
+                                    if let Some(dir) = std::env::var_os("AIOS_DESKTOP")
+                                        && let Ok(sock) = std::os::unix::net::UnixDatagram::unbound() {
+                                        let _ = sock.send_to(b"ask", PathBuf::from(dir).join("panel.sock"));
+                                    }
+                                    cx.notify();
+                                })))
+                            .child(if self.hosted { "✦  问 AI" } else { "GPUI · Skia" }),
                     )
                     // Wi-Fi status
                     .child(
@@ -1386,7 +1467,7 @@ impl WacOSShell {
                     ))
                     .child(dropdown_item(
                         "dd-quit",
-                        "退出 WacOS (Ctrl+Q)",
+                        if self.hosted { "退出 AIOS (Ctrl+Q)" } else { "退出 WacOS (Ctrl+Q)" },
                         dark,
                         cx.listener(|_, _, _, cx| cx.quit()),
                     ));
@@ -1890,6 +1971,13 @@ impl Render for WacOSShell {
 
         // Request animation frames only while an animation is actively in flight.
         let panel_state = self.transition.sample(self.reduced);
+        if self.hosted {
+            let raised = self.open_menu.is_some() || self.transition.animation.is_visible();
+            if raised != self.panel_raised {
+                self.panel_raised = raised;
+                window.set_window_title(if raised { "AIOS · Menu" } else { "AIOS" });
+            }
+        }
         let bounce_active = self.bounce.as_ref().is_some_and(|(_, at)| {
             at.elapsed().as_secs_f64() * 1000.0 < 620.0 && !self.reduced
         });

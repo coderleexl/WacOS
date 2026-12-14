@@ -26,7 +26,7 @@ pub fn open_settings_window(
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         titlebar: Some(TitlebarOptions {
-            title: Some(SharedString::from("系统设置 · WacOS (GPUI)")),
+            title: Some(SharedString::from(if crate::hosted() { "系统设置 · AIOS" } else { "系统设置 · WacOS (GPUI)" })),
             appears_transparent: true,
             traffic_light_position: None,
         }),

@@ -1,4 +1,4 @@
-//! Bounded X11 window discovery and explicit user-requested window actions.
+//! Bounded X11 and hosted Wayland window discovery and explicit user-requested window actions.
 //!
 //! This is a platform adapter, not a compositor. On a Wayland session with an
 //! XWayland DISPLAY it sees only XWayland clients, never native Wayland windows.
@@ -23,6 +23,7 @@ const PARALLEL_READS: usize = 8;
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum WindowBackend {
     X11,
+    HostedWayland,
     /// Only X11 clients attached to XWayland; native Wayland clients are absent.
     XWaylandOnly,
     #[default]
@@ -67,9 +68,56 @@ pub struct WindowSnapshot {
     pub unavailable: Vec<String>,
 }
 
+// The host owns the Wayland foreign-toplevel handles. It publishes only
+// window metadata in the private runtime directory of this nested session.
+fn host_dir() -> Option<PathBuf> {
+    if env::var("WACOS_SESSION").as_deref() != Ok("AIOS") {
+        return None;
+    }
+    env::var_os("AIOS_DESKTOP").map(PathBuf::from)
+}
+
+#[derive(serde::Deserialize)]
+struct HostView {
+    id: WindowId,
+    app: String,
+    active: bool,
+    hidden: bool,
+}
+
+fn host_snapshot(dir: &Path, apps: &[ApplicationIdentity]) -> WindowSnapshot {
+    let mut snapshot = WindowSnapshot { backend: WindowBackend::HostedWayland, ..Default::default() };
+    let views = std::fs::read(dir.join("windows.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Vec<HostView>>(&bytes).ok());
+    let Some(views) = views else { return snapshot };
+    snapshot.available = true;
+    snapshot.partial = views.len() > MAX_WINDOWS;
+    for view in views.into_iter().take(MAX_WINDOWS) {
+        let mut window = WindowInfo {
+            id: view.id,
+            active: view.active,
+            minimized: Some(view.hidden),
+            class: view.app,
+            ..Default::default()
+        };
+        window.app_id = match window.class.as_str() {
+            "wacos-finder-gpui" => Some(crate::catalog::FINDER_ID.into()),
+            "wacos-settings-gpui" => Some(crate::catalog::SETTINGS_ID.into()),
+            _ => associate_application(&window, apps),
+        };
+        if view.active { snapshot.active_window = Some(view.id); }
+        snapshot.windows.push(window);
+    }
+    snapshot
+}
+
 impl WindowSnapshot {
     /// Run on a worker. Reading never raises, minimizes, closes or moves windows.
     pub fn read(apps: &[ApplicationIdentity]) -> Self {
+        if let Some(dir) = host_dir() {
+            return host_snapshot(&dir, apps);
+        }
         let started = Instant::now();
         let mut snapshot = Self {
             backend: session_backend(),
@@ -534,6 +582,19 @@ pub fn request_action(action: WindowAction) -> Receiver<Result<(), WindowError>>
 }
 
 fn perform(action: WindowAction) -> Result<(), WindowError> {
+    if let Some(dir) = host_dir() {
+        let (op, id) = match action {
+            WindowAction::Activate(id) => ("focus", id),
+            WindowAction::Minimize(id) => ("min", id),
+        };
+        if !host_snapshot(&dir, &[]).windows.iter().any(|view| view.id == id) {
+            return Err(WindowError::InvalidTarget);
+        }
+        return std::os::unix::net::UnixDatagram::unbound()
+            .and_then(|sock| sock.send_to(format!("{op} {id}").as_bytes(), dir.join("panel.sock")))
+            .map(|_| ())
+            .map_err(|e| WindowError::Command(e.to_string()));
+    }
     if session_backend() == WindowBackend::Unavailable {
         return Err(WindowError::Unavailable(
             "No X11 DISPLAY; native Wayland actions are unsupported".into(),

@@ -177,7 +177,12 @@ impl WacOSShell {
                         "wifi" => match self.system.wifi {
                             Some(false) => "已关闭".to_owned(),
                             Some(true) if !self.system.wifi_name.is_empty() => {
-                                short_name(&self.system.wifi_name, 8)
+                                // On the demo desktop keep network names in the details pane.
+                                if crate::hosted() {
+                                    "已连接".to_owned()
+                                } else {
+                                    short_name(&self.system.wifi_name, 8)
+                                }
                             }
                             Some(true) => "未连接".to_owned(),
                             None => "不可用".to_owned(),
