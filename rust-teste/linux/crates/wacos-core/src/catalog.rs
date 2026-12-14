@@ -82,13 +82,11 @@ impl Application {
 
     pub fn icon_path(&self, theme: &str) -> Option<PathBuf> {
         if self.id == SETTINGS_ID || self.id == FINDER_ID {
-            return Some(
-                PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(if self.id == FINDER_ID {
-                    "../../icones/tahoe/Finder.png"
-                } else {
-                    "../../icones/tahoe/Settings.png"
-                }),
-            );
+            return Some(crate::assets::asset(if self.id == FINDER_ID {
+                "icones/tahoe/Finder.png"
+            } else {
+                "icones/tahoe/Settings.png"
+            }));
         }
         let icon = self.native.as_ref()?.icon()?;
         if let Some(file) = icon.downcast_ref::<gio::FileIcon>() {

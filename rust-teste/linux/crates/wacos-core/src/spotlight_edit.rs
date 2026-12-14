@@ -3,7 +3,7 @@
 //! Original WacOS repository LICENSE applies.
 
 use std::collections::HashMap;
-use wacos_linux_preview::spotlight_layout::{self as layout, Bounds, GridLayout};
+use crate::spotlight_layout::{self as layout, Bounds, GridLayout};
 
 struct Pressed {
     id: String,
@@ -13,7 +13,7 @@ struct Pressed {
 }
 
 #[derive(Default)]
-pub(super) struct EditState {
+pub struct EditState {
     pub active: bool,
     pub list_mode: bool,
     pub dragged: Option<String>,
@@ -156,7 +156,7 @@ impl EditState {
 }
 
 /// Original edge auto-scroll is driven by pointer-move messages, not by fps.
-pub(super) fn drag_scroll(
+pub fn drag_scroll(
     scroll: f32,
     pointer_y: f32,
     list_top: f32,
@@ -174,7 +174,7 @@ pub(super) fn drag_scroll(
     (scroll + amount * pointer_moves as f32).clamp(0.0, (content_height - list_height).max(0.0))
 }
 
-pub(super) fn nearest_cell(grid: GridLayout, point: [f32; 2]) -> Option<usize> {
+pub fn nearest_cell(grid: GridLayout, point: [f32; 2]) -> Option<usize> {
     (0..grid.count).min_by(|&a, &b| {
         let distance = |index| {
             let cell = grid.cell(index);
@@ -185,7 +185,7 @@ pub(super) fn nearest_cell(grid: GridLayout, point: [f32; 2]) -> Option<usize> {
     })
 }
 
-pub(super) fn reorder(ids: &[String], dragged: &str, to: usize) -> Option<Vec<String>> {
+pub fn reorder(ids: &[String], dragged: &str, to: usize) -> Option<Vec<String>> {
     let from = ids.iter().position(|id| id == dragged)?;
     let to = to.min(ids.len().saturating_sub(1));
     if from == to {

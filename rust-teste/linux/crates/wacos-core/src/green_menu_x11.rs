@@ -42,16 +42,16 @@ fn gone(value: &ReplyError) -> bool {
 /// X11 connection; a failure closes it (also releasing any failed server grab).
 /// No connection, enumeration, or protocol wait belongs on a UI paint callback.
 #[derive(Default)]
-pub(super) struct Adapter {
+pub struct Adapter {
     server: Option<Server>,
 }
 
 impl Adapter {
-    pub(super) fn new() -> Self {
+    pub fn new() -> Self {
         Self::default()
     }
 
-    pub(super) fn ensure_input_region(
+    pub fn ensure_input_region(
         &mut self,
         pid: u32,
         title: &str,

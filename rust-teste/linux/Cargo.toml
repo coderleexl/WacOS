@@ -4,16 +4,33 @@ version = "0.1.0"
 edition = "2021"
 rust-version = "1.88"
 publish = false
-description = "Linux platform port and Tahoe desktop preview for WacOS"
+description = "Linux platform port and Tahoe desktop preview for WacOS (egui frontend + workspace root)"
 
 # Keep Linux builds independent of the Windows-only parent workspace.
 [workspace]
+resolver = "2"
+members = [
+    ".",
+    "crates/wacos-core",
+    "crates/wacos-launcher",
+    "crates/wacos-gpui",
+]
+exclude = [
+    "vendor/winit-0.30.13",
+    "tests/backdrop_x11",
+    "tests/genie_gpu",
+    "tests/glass_gpu",
+    "tests/menu_layer_gpu",
+    "tests/scroll_glass_gpu",
+    "tests/window_layout_x11",
+]
 
 # Same upstream version; local X11 cursor-cache and passive-tool-surface focus fixes.
 [patch.crates-io]
 winit = { path = "vendor/winit-0.30.13" }
 
 [dependencies]
+wacos-core = { path = "crates/wacos-core" }
 eframe = { version = "=0.33.3", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
 egui_extras = { version = "=0.33.3", default-features = false, features = ["file", "image", "svg"] }
 gio = "=0.21.5"
@@ -24,6 +41,9 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = "3"
+
+[dev-dependencies]
+wacos-core = { path = "crates/wacos-core", features = ["test-support"] }
 
 [profile.dev]
 debug = 1

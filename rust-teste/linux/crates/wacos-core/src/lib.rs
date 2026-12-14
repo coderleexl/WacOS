@@ -1,0 +1,35 @@
+#![forbid(unsafe_code)]
+
+pub mod assets;
+pub mod backdrop_x11;
+pub mod brightness;
+pub mod catalog;
+pub mod cli;
+pub mod connectivity;
+pub mod control_edit;
+pub mod control_layout;
+pub mod control_services;
+pub mod dock_layout;
+pub mod dock_surface_geometry;
+pub mod dock_x11;
+pub mod finder_model;
+pub mod finder_navigation;
+pub mod finder_undo;
+pub mod genie;
+pub mod geometry;
+pub mod green_menu_x11;
+pub mod media;
+pub mod motion;
+pub mod notifications;
+pub mod settings;
+pub mod settings_model;
+pub mod shell_state;
+pub mod spotlight_edit;
+pub mod spotlight_layout;
+pub mod system_status;
+pub mod theme;
+pub mod window_effects_x11;
+pub mod window_layout;
+pub mod window_layout_x11;
+pub mod window_manager;
+pub mod zoom;

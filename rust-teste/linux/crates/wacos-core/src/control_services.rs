@@ -1,27 +1,26 @@
 //! GUI-side media/backlight requests and drafts. Writes are submitted by Shell
 //! through its existing system_action worker, then observed by fresh reads.
 
-use eframe::egui;
+use crate::{
+    brightness::{self, BrightnessStatus},
+    media::{self, MediaStatus},
+};
 use std::{
     sync::mpsc::{Receiver, TryRecvError},
     time::{Duration, Instant},
 };
-use wacos_linux_preview::{
-    brightness::{self, BrightnessStatus},
-    media::{self, MediaStatus},
-};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum ControlOperation {
+pub enum ControlOperation {
     Media,
     Brightness,
     Bluetooth,
 }
 
-pub(super) struct ControlServices {
-    pub(super) media: MediaStatus,
-    pub(super) brightness: BrightnessStatus,
-    pub(super) brightness_draft: Option<f32>,
+pub struct ControlServices {
+    pub media: MediaStatus,
+    pub brightness: BrightnessStatus,
+    pub brightness_draft: Option<f32>,
     media_request: Option<Receiver<MediaStatus>>,
     brightness_request: Option<Receiver<BrightnessStatus>>,
     action: Option<ControlOperation>,
@@ -30,8 +29,14 @@ pub(super) struct ControlServices {
     was_visible: bool,
 }
 
+impl Default for ControlServices {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl ControlServices {
-    pub(super) fn new() -> Self {
+    pub fn new() -> Self {
         Self {
             media: MediaStatus::default(),
             brightness: BrightnessStatus::default(),
@@ -47,7 +52,8 @@ impl ControlServices {
 
     /// Call after Shell::poll_system so action completion has already been
     /// consumed. Keep polling while hidden to finish requests without stale state.
-    pub(super) fn poll(&mut self, ctx: &egui::Context, visible: bool, system_busy: bool) {
+    /// Returns the recommended repaint delay for the UI framework, if any.
+    pub fn poll(&mut self, visible: bool, system_busy: bool) -> Option<Duration> {
         if let Some(receiver) = &self.media_request {
             match receiver.try_recv() {
                 Ok(status) => {
@@ -116,13 +122,15 @@ impl ControlServices {
             || self.brightness_request.is_some()
             || self.action.is_some()
         {
-            ctx.request_repaint_after(Duration::from_millis(50));
+            Some(Duration::from_millis(50))
         } else if visible {
-            ctx.request_repaint_after(Duration::from_secs(1));
+            Some(Duration::from_secs(1))
+        } else {
+            None
         }
     }
 
-    pub(super) fn begin_action(&mut self, operation: ControlOperation) {
+    pub fn begin_action(&mut self, operation: ControlOperation) {
         self.action = Some(operation);
         // A read started before the click must not overwrite the post-action state.
         match operation {
@@ -142,14 +150,14 @@ impl ControlServices {
         ));
     }
 
-    pub(super) fn media_loading(&self) -> bool {
+    pub fn media_loading(&self) -> bool {
         self.media_request.is_some() && !self.media.available
     }
-    pub(super) fn brightness_loading(&self) -> bool {
+    pub fn brightness_loading(&self) -> bool {
         self.brightness_request.is_some() && self.brightness.value.is_none()
     }
 
-    pub(super) fn media_empty_label(&self) -> &'static str {
+    pub fn media_empty_label(&self) -> &'static str {
         if self.media_loading() {
             "正在读取…"
         } else if self.media.available && !self.media.partial {
@@ -159,17 +167,17 @@ impl ControlServices {
         }
     }
 
-    pub(super) fn media_problem(&self) -> String {
+    pub fn media_problem(&self) -> String {
         read_problem(ControlOperation::Media, &self.media.unavailable)
     }
-    pub(super) fn brightness_problem(&self) -> String {
+    pub fn brightness_problem(&self) -> String {
         read_problem(ControlOperation::Brightness, &self.brightness.unavailable)
     }
 }
 
 /// Display actionable outcomes without leaking command lines, service names,
 /// filesystem paths or treating an error as an enabled/disabled system state.
-pub(super) fn action_error(operation: ControlOperation, detail: &str) -> String {
+pub fn action_error(operation: ControlOperation, detail: &str) -> String {
     let component = match operation {
         ControlOperation::Media => "播放控制",
         ControlOperation::Brightness => "亮度调整",
@@ -265,7 +273,7 @@ mod tests {
             })
             .unwrap();
         services.begin_action(ControlOperation::Media);
-        services.poll(&egui::Context::default(), false, true);
+        let _ = services.poll(false, true);
         assert!(!services.media.available);
         assert!(services.media_request.is_none());
     }

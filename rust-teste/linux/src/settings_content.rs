@@ -986,19 +986,7 @@ impl SettingsContent {
             return;
         }
         let source = self.symbols.entry(name.into()).or_insert_with(|| {
-            let relative = if name == "bluetooth" {
-                "icones/menubar/bluetooth.svg".into()
-            } else {
-                format!("icones/simbolos/{name}.svg")
-            };
-            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../..")
-                .join(relative);
-            let svg = std::fs::read_to_string(path)
-                .unwrap_or_default()
-                .replace("'black'", "'white'")
-                .replace("\"black\"", "\"white\"")
-                .replace("#000000", "#ffffff");
+            let svg = wacos_core::assets::symbol_svg_white(name).unwrap_or_default();
             egui::ImageSource::Bytes {
                 uri: format!("bytes://settings/{name}.svg").into(),
                 bytes: svg.into_bytes().into(),

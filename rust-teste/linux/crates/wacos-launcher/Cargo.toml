@@ -1,0 +1,14 @@
+[package]
+name = "wacos-launcher"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+publish = false
+description = "Unified framework router for WacOS Linux (selects egui or gpui/Skia frontend)"
+
+[dependencies]
+wacos-core = { path = "../wacos-core" }
+
+[[bin]]
+name = "wacos-linux"
+path = "src/main.rs"

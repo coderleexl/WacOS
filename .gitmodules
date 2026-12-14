@@ -1,0 +1,3 @@
+[submodule "rust-teste/linux/vendor/gpui"]
+	path = rust-teste/gpui
+	url = https://github.com/coderleexl/gpui.git

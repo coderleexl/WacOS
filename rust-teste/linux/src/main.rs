@@ -2,12 +2,10 @@
 
 mod control_details;
 mod control_gallery;
-mod control_services;
 mod controls;
 mod desktop_backdrop;
 mod dock;
 mod dock_surface;
-mod dock_x11;
 mod finder_content;
 mod finder_context_menu;
 mod finder_navigation_ui;
@@ -21,7 +19,6 @@ mod green_menu;
 mod green_menu_backdrop;
 mod green_menu_content;
 mod green_menu_surface;
-mod green_menu_x11;
 #[allow(unsafe_code)]
 mod menu_layer;
 mod menubar;
@@ -33,13 +30,16 @@ mod scroll_glass;
 mod settings_content;
 mod settings_window;
 mod spotlight;
-mod spotlight_edit;
 mod window_effects;
-mod window_effects_x11;
 mod window_zoom;
 mod window_zoom_x11;
 #[allow(unsafe_code)]
 mod zoom_gl;
+
+use wacos_core::{
+    assets, cli, control_services, dock_x11, green_menu_x11, shell_state, spotlight_edit,
+    window_effects_x11,
+};
 
 use eframe::egui::{self, pos2, vec2, Align2, Color32, FontId, Rect, Sense, Stroke};
 use glass::{GlassRenderer, GlassStyle};
@@ -60,96 +60,15 @@ use wacos_linux_preview::{
     window_manager::{self, ApplicationIdentity, WindowAction, WindowError, WindowSnapshot},
 };
 
-#[derive(Clone, Copy, PartialEq)]
-enum Panel {
-    None,
-    Spotlight,
-    Apps,
-    Controls,
-}
-struct Transition {
-    panel: Panel,
-    animation: motion::PanelTransition,
-    epoch: Instant,
-}
-impl Transition {
-    fn new(panel: Panel) -> Self {
-        let kind = if panel == Panel::Controls {
-            motion::PanelKind::ControlCenter
-        } else {
-            motion::PanelKind::Panel
-        };
-        Self {
-            panel,
-            animation: if panel == Panel::None {
-                motion::PanelTransition::settled(kind, false)
-            } else {
-                motion::PanelTransition::new(kind, true, 0.0)
-            },
-            epoch: Instant::now(),
-        }
-    }
-    fn options(reduced: bool) -> motion::MotionOptions {
-        motion::MotionOptions {
-            liquid: true,
-            reduce_motion: reduced,
-        }
-    }
-    fn sample(&self, reduced: bool) -> motion::Panel {
-        self.animation.sample(
-            self.epoch.elapsed().as_secs_f64() * 1000.0,
-            Self::options(reduced),
-        )
-    }
-    fn set_visible(&mut self, visible: bool, reduced: bool) {
-        self.animation.set_visible(
-            visible,
-            self.epoch.elapsed().as_secs_f64() * 1000.0,
-            Self::options(reduced),
-        );
-    }
-}
+use cli::Panel;
+use shell_state::{Press, Transition};
 #[derive(Clone, Copy)]
 enum Material {
     Controls,
     Spotlight,
     Clear,
 }
-struct Press {
-    down: bool,
-    from: f32,
-    at: Instant,
-}
-impl Press {
-    fn new() -> Self {
-        Self {
-            down: false,
-            from: 0.0,
-            at: Instant::now(),
-        }
-    }
-    fn value(&self) -> f32 {
-        let target = if self.down { 1.0 } else { 0.0 };
-        let t = self.at.elapsed().as_secs_f32();
-        if t >= 0.6 {
-            target
-        } else {
-            self.from + (target - self.from) * motion::spring(t, 0.5, 0.85)
-        }
-    }
-    fn update(&mut self, down: bool, reduced: bool) -> f32 {
-        if self.down != down {
-            self.from = self.value();
-            self.at = Instant::now();
-            self.down = down;
-        }
-        if reduced {
-            0.0
-        } else {
-            self.value()
-        }
-    }
-}
+// Press is shared via wacos_core::shell_state::Press.
 struct LaunchOptions {
     panel: Panel,
     screenshot: Option<PathBuf>,
@@ -224,26 +143,13 @@ struct Shell {
     quit_after: Option<Duration>,
 }
 fn app_identity(app: &Application) -> ApplicationIdentity {
-    ApplicationIdentity {
-        desktop_id: app.id.clone(),
-        startup_wm_class: app.startup_wm_class(),
-        executable: app.executable.clone(),
-    }
+    shell_state::app_identity(app)
 }
 fn asset(path: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .join(path)
+    assets::asset(path)
 }
 fn wallpaper(dark: bool) -> Result<image::RgbaImage, String> {
-    let path = if dark {
-        "icones/bloqueio/tahoe-escuro.jpg"
-    } else {
-        "icones/bloqueio/tahoe-claro.jpg"
-    };
-    image::open(asset(path))
-        .map(|image| image.to_rgba8())
-        .map_err(|e| e.to_string())
+    assets::wallpaper(dark)
 }
 fn font(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
@@ -822,11 +728,12 @@ impl eframe::App for Shell {
         });
         self.poll_system(ctx);
         self.poll_control_details(ctx);
-        self.control_services.poll(
-            ctx,
+        if let Some(delay) = self.control_services.poll(
             self.transition.panel == Panel::Controls,
             self.system_action.is_some(),
-        );
+        ) {
+            ctx.request_repaint_after(delay);
+        }
         if let Some(backdrop) = &mut self.live_backdrop {
             if let Some(error) = backdrop.poll(ctx, &self.renderer) {
                 if !error.is_empty()

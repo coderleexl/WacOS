@@ -1029,5 +1029,5 @@ fn valid_sink(value: &str) -> bool {
 }
 
 #[cfg(test)]
-#[path = "../tests/fixtures/connectivity/tests.rs"]
+#[path = "../../../tests/fixtures/connectivity/tests.rs"]
 mod tests;

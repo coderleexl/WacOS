@@ -48,6 +48,8 @@ pub struct WindowInfo {
     pub active: bool,
     /// None when neither EWMH nor ICCCM reports a state.
     pub minimized: Option<bool>,
+    /// True when the window advertises `_NET_WM_STATE_DEMANDS_ATTENTION`.
+    pub demands_attention: bool,
     pub app_id: Option<String>,
     pub executable: Option<PathBuf>,
 }
@@ -275,7 +277,10 @@ fn parse_window(id: WindowId, text: &str, own_pid: u32) -> Option<WindowInfo> {
         || [&class, &instance].iter().any(|value| {
             matches!(
                 value.to_ascii_lowercase().as_str(),
-                "wacos-linux-preview" | "wacos_linux_preview"
+                "wacos-linux-preview"
+                    | "wacos_linux_preview"
+                    | "wacos-linux-gpui"
+                    | "wacos_linux_gpui"
             )
         })
     {
@@ -312,6 +317,11 @@ fn parse_window(id: WindowId, text: &str, own_pid: u32) -> Option<WindowInfo> {
     } else {
         icccm.or_else(|| state.map(|_| false))
     };
+    let demands_attention = state.is_some_and(|value| {
+        value
+            .split(',')
+            .any(|atom| atom.trim() == "_NET_WM_STATE_DEMANDS_ATTENTION")
+    });
     Some(WindowInfo {
         id,
         title,
@@ -319,6 +329,7 @@ fn parse_window(id: WindowId, text: &str, own_pid: u32) -> Option<WindowInfo> {
         instance,
         pid,
         minimized,
+        demands_attention,
         ..WindowInfo::default()
     })
 }

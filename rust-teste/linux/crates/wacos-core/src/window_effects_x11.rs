@@ -468,11 +468,11 @@ impl LeaseState {
 /// A Send-able, single-window lease. Keep it alive while the window's snapshot
 /// owns visibility. Drop restores best-effort; explicit restore reports errors.
 pub struct OpacityLease {
-    #[cfg(not(test))]
+    #[cfg(not(any(test, feature = "test-support")))]
     backend: Backend,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     backend: Option<Backend>,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     test_probe: Option<TestOpacityProbe>,
     state: LeaseState,
 }
@@ -489,11 +489,11 @@ impl std::fmt::Debug for OpacityLease {
 
 impl OpacityLease {
     pub fn window_id(&self) -> u32 {
-        #[cfg(not(test))]
+        #[cfg(not(any(test, feature = "test-support")))]
         {
             self.backend.window
         }
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         {
             self.backend
                 .as_ref()
@@ -504,9 +504,9 @@ impl OpacityLease {
     /// Only call after the overlay's first frame is ready to replace the real
     /// window. This sets this owned window's opacity, not its minimized state.
     pub fn hide(&mut self) -> Result<(), String> {
-        #[cfg(not(test))]
+        #[cfg(not(any(test, feature = "test-support")))]
         let backend = &self.backend;
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         let Some(backend) = &self.backend
         else {
             return self.state.hide(self.test_probe.as_ref().unwrap());
@@ -519,9 +519,9 @@ impl OpacityLease {
         if self.state.released {
             return Ok(());
         }
-        #[cfg(not(test))]
+        #[cfg(not(any(test, feature = "test-support")))]
         let backend = &self.backend;
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         let Some(backend) = &self.backend
         else {
             return self.state.restore(self.test_probe.as_ref().unwrap());
@@ -624,11 +624,11 @@ pub fn prepare_owned(title: &str, rect: [i32; 4]) -> Result<OpacityLease, String
         }
     }
     Ok(OpacityLease {
-        #[cfg(not(test))]
+        #[cfg(not(any(test, feature = "test-support")))]
         backend,
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         backend: Some(backend),
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         test_probe: None,
         state: LeaseState {
             original,
@@ -641,28 +641,28 @@ pub fn prepare_owned(title: &str, rect: [i32; 4]) -> Result<OpacityLease, String
 
 /// Headless coordinator tests exercise the actual lease state/Drop code without
 /// constructing an X connection. None of these fields/branches ship in a build.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 #[derive(Clone)]
-pub(crate) struct TestOpacityProbe {
+pub struct TestOpacityProbe {
     window: u32,
     shared: std::sync::Arc<std::sync::Mutex<TestOpacityState>>,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 struct TestOpacityState {
     property: Property,
     token: bool,
     events: Vec<&'static str>,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl TestOpacityProbe {
-    pub(crate) fn events(&self) -> Vec<&'static str> {
+    pub fn events(&self) -> Vec<&'static str> {
         self.shared.lock().unwrap().events.clone()
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl LeaseAccess for TestOpacityProbe {
     fn compositor_present(&self) -> Result<bool, String> {
         Ok(true)
@@ -694,8 +694,8 @@ impl LeaseAccess for TestOpacityProbe {
     }
 }
 
-#[cfg(test)]
-pub(crate) fn test_opacity_lease(window: u32) -> (OpacityLease, TestOpacityProbe) {
+#[cfg(any(test, feature = "test-support"))]
+pub fn test_opacity_lease(window: u32) -> (OpacityLease, TestOpacityProbe) {
     let probe = TestOpacityProbe {
         window,
         shared: std::sync::Arc::new(std::sync::Mutex::new(TestOpacityState {
