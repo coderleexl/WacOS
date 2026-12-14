@@ -1035,6 +1035,8 @@ impl WacOSShell {
         let active_bg = rgba(if dark { 0xffffff4a } else { 0xffffff78 });
 
         let bar = div()
+            // A menu-button press must not also reach the empty-desktop dismiss handler.
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .absolute()
             .top_0()
             .left_0()

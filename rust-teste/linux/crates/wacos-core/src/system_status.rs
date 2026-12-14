@@ -136,7 +136,9 @@ pub fn command_with_timeout(
     let started = Instant::now();
     let mut child = Command::new(program)
         .args(args)
-        .env("LC_ALL", "C")
+        // Preserve UTF-8 SSIDs and device names while keeping the status
+        // vocabulary used by nmcli, pactl and bluetoothctl in English.
+        .env("LC_ALL", "C.UTF-8")
         .env("LANG", "C")
         .stdin(Stdio::null())
         .stdout(Stdio::from(OwnedFd::from(stdout_writer)))
