@@ -227,9 +227,8 @@ void main() {
     }
     float radius = min(u_radius, min(u_rect.z, u_rect.w) * 0.5);
     vec3 sn = sdf_normal(local, u_rect.zw, radius);
-    float coverage = clamp(0.5 - sn.x / u_pixel, 0.0, 1.0);
-    if (coverage <= 0.0) discard;
-    float distance = max(-sn.x, 0.0);
+    // Reject fragments whose entire 1x1 pixel footprint lies outside the shape.
+    if (sn.x > 0.75 * u_pixel) discard;
     float short_side = min(u_rect.z, u_rect.w);
     float bezel = clamp(short_side * 0.25, 4.0, 20.0);
     float maximum = min(short_side * 0.8, 60.0) * (0.4 + clamp(u_refraction, 0.0, 1.0));
@@ -238,28 +237,10 @@ void main() {
     vec3 red = saturated(sample_blur(screen_uv + displacement * (1.0 + dispersion)));
     vec3 green = saturated(sample_blur(screen_uv + displacement));
     vec3 blue = saturated(sample_blur(screen_uv + displacement * (1.0 - dispersion)));
-    vec3 color = vec3(red.r, green.g, blue.b);
-    color = mix(color, u_tint.rgb, u_tint.a);
-    color = mix(color, vec3(1.0), 0.05 * min(2.0 * u_tint_strength, 1.0));
-    color = mix(color, texture(u_noise, local / (128.0 * u_pixel)).rgb, 0.025);
-
-    // Original spec_for directional thin highlight, with the bottom a little
-    // stronger. Evaluated per fragment instead of a CPU-generated bitmap.
-    float band = clamp(short_side * 0.08, 2.0, 6.0);
-    float soft = pow(max(1.0 - distance / band, 0.0), 3.0);
-    float edge = 0.8 * exp(-distance / 0.55) + 0.16 * soft;
-    float angle = -sn.z;
-    float angular = 0.04 + 0.85 * pow(max(angle, 0.0), 2.0) + pow(max(-angle, 0.0), 2.0);
-    // draw_piece adds spec_for only to untinted pieces; tinted panels receive
-    // their border from comum/vidro.rs instead, avoiding doubled highlights.
-    float spec = u_tinted || distance > band ? 0.0 : edge * angular * (u_dark ? 0.80 : 0.85);
-    spec = floor(clamp(spec, 0.0, 1.0) * 255.0 + 0.5) / 255.0;
-    color = mix(color, vec3(1.0), spec);
-
-    if (!u_clear_border) {
-        float dark_line = (u_dark ? 0.30 : 0.10) * u_border_strength;
-        color = mix(color, vec3(0.0), clamp(dark_line * stroke_coverage(distance, 0.5), 0.0, 1.0));
-    }
+    vec3 base_color = vec3(red.r, green.g, blue.b);
+    base_color = mix(base_color, u_tint.rgb, u_tint.a);
+    base_color = mix(base_color, vec3(1.0), 0.05 * min(2.0 * u_tint_strength, 1.0));
+    base_color = mix(base_color, texture(u_noise, local / (128.0 * u_pixel)).rgb, 0.025);
 
     // comum/vidro.rs corner gradients; pointer coordinates are relative [0,1].
     vec2 direction = vec2(0.70710678);
@@ -273,15 +254,68 @@ void main() {
     float lit = gradient_stop(dot(local - start, direction) / span);
     float back = gradient_stop(dot(local - (u_rect.zw - start), -direction) / span);
     float gain = (u_dark ? 0.75 : 0.95) * u_border_strength * u_specular;
-    for (int i = 0; i < 2; ++i) {
-        float stroke = stroke_coverage(distance, 1.0 + float(i));
-        float a = i == 0 ? 0.85 : 0.10;
-        // D2D draws the lit and opposite brushes sequentially (source-over).
-        color = mix(color, vec3(1.0), clamp(a * 0.42 * gain * lit, 0.0, 1.0) * stroke);
-        color = mix(color, vec3(1.0), clamp(a * 0.20 * gain * back, 0.0, 1.0) * stroke);
-    }
+    float dark_line = (u_dark ? 0.30 : 0.10) * u_border_strength;
     float ambient = u_clear_border ? (u_dark ? 0.24 : 0.42) : (u_dark ? 0.16 : 0.22);
-    color = mix(color, vec3(1.0), clamp(ambient * u_border_strength, 0.0, 1.0) * stroke_coverage(distance, 1.0));
-    float alpha = coverage * u_opacity;
+    float ambient_alpha = clamp(ambient * u_border_strength, 0.0, 1.0);
+    float band = clamp(short_side * 0.08, 2.0, 6.0);
+    float spec_gain = u_dark ? 0.80 : 0.85;
+
+    // 4x4 subpixel integration in the outer border band eliminates 1x-DPI
+    // aliasing from the steep 0.55px specular rim and 1px border strokes on
+    // curved corners while leaving interior pixels on the single-sample path.
+    if (sn.x > -(2.5 + u_pixel)) {
+        vec3 sum_color = vec3(0.0);
+        float sum_cov = 0.0;
+        for (int sy = 0; sy < 4; ++sy) {
+            float oy = ((float(sy) + 0.5) * 0.25 - 0.5) * u_pixel;
+            for (int sx = 0; sx < 4; ++sx) {
+                float ox = ((float(sx) + 0.5) * 0.25 - 0.5) * u_pixel;
+                vec3 sn_s = sdf_normal(local + vec2(ox, oy), u_rect.zw, radius);
+                if (sn_s.x >= 0.0) continue;
+                float d = -sn_s.x;
+                vec3 c = base_color;
+                if (!u_tinted && d <= band) {
+                    float soft = pow(max(1.0 - d / band, 0.0), 3.0);
+                    float edge = 0.8 * exp(-d / 0.55) + 0.16 * soft;
+                    float angle = -sn_s.z;
+                    float angular = 0.04 + 0.85 * pow(max(angle, 0.0), 2.0) + pow(max(-angle, 0.0), 2.0);
+                    float spec = clamp(edge * angular * spec_gain, 0.0, 1.0);
+                    c = mix(c, vec3(1.0), spec);
+                }
+                if (!u_clear_border && d <= 1.0) {
+                    c = mix(c, vec3(0.0), clamp(dark_line, 0.0, 1.0));
+                }
+                if (abs(d - 1.0) <= 0.5) {
+                    c = mix(c, vec3(1.0), clamp(0.85 * 0.42 * gain * lit, 0.0, 1.0));
+                    c = mix(c, vec3(1.0), clamp(0.85 * 0.20 * gain * back, 0.0, 1.0));
+                    c = mix(c, vec3(1.0), ambient_alpha);
+                }
+                if (abs(d - 2.0) <= 0.5) {
+                    c = mix(c, vec3(1.0), clamp(0.10 * 0.42 * gain * lit, 0.0, 1.0));
+                    c = mix(c, vec3(1.0), clamp(0.10 * 0.20 * gain * back, 0.0, 1.0));
+                }
+                sum_color += clamp(c, 0.0, 1.0);
+                sum_cov += 1.0;
+            }
+        }
+        if (sum_cov <= 0.0) discard;
+        out_color = vec4(sum_color * (u_opacity / 16.0), sum_cov * (u_opacity / 16.0));
+        return;
+    }
+
+    float distance = max(-sn.x, 0.0);
+    vec3 color = base_color;
+    // Original spec_for directional thin highlight, with the bottom a little
+    // stronger. Evaluated per fragment instead of a CPU-generated bitmap.
+    float soft = pow(max(1.0 - distance / band, 0.0), 3.0);
+    float edge = 0.8 * exp(-distance / 0.55) + 0.16 * soft;
+    float angle = -sn.z;
+    float angular = 0.04 + 0.85 * pow(max(angle, 0.0), 2.0) + pow(max(-angle, 0.0), 2.0);
+    // draw_piece adds spec_for only to untinted pieces; tinted panels receive
+    // their border from comum/vidro.rs instead, avoiding doubled highlights.
+    float spec = u_tinted || distance > band ? 0.0 : edge * angular * spec_gain;
+    spec = floor(clamp(spec, 0.0, 1.0) * 255.0 + 0.5) / 255.0;
+    color = mix(color, vec3(1.0), spec);
+    float alpha = u_opacity;
     out_color = vec4(clamp(color, 0.0, 1.0) * alpha, alpha);
 }

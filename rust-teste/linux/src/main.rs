@@ -740,6 +740,10 @@ impl Shell {
         });
         if let Some(path) = path {
             egui::Image::from_uri(path.clone())
+                .texture_options(
+                    egui::TextureOptions::LINEAR
+                        .with_mipmap_mode(Some(egui::TextureFilter::Nearest)),
+                )
                 .rotate(angle, vec2(0.5, 0.5))
                 .tint(Color32::WHITE.gamma_multiply(opacity))
                 .paint_at(ui, r);

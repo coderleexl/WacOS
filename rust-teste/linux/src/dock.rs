@@ -1185,6 +1185,10 @@ impl Shell {
         }
         if let Some(uri) = self.dock_entry_uri(entry) {
             egui::Image::from_uri(uri)
+                .texture_options(
+                    egui::TextureOptions::LINEAR
+                        .with_mipmap_mode(Some(egui::TextureFilter::Nearest)),
+                )
                 .tint(Color32::WHITE.gamma_multiply(opacity))
                 .paint_at(ui, icon);
         }
