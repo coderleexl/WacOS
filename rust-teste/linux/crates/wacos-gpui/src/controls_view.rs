@@ -316,7 +316,7 @@ impl WacOSShell {
                                         .justify_center()
                                         .child(
                                             div()
-                                                .text_size(px(12.5 * scale))
+                                                .text_size(px(12.5))
                                                 .font_weight(FontWeight::MEDIUM)
                                                 .text_color(primary_fg)
                                                 .child(control_title(id)),
@@ -324,7 +324,7 @@ impl WacOSShell {
                                         .when(!subtitle.is_empty(), |el| {
                                             el.child(
                                                 div()
-                                                    .text_size(px(10.5 * scale))
+                                                    .text_size(px(10.5))
                                                     .text_color(secondary_fg)
                                                     .child(subtitle),
                                             )
@@ -404,7 +404,7 @@ impl WacOSShell {
                                 )
                                 .child(
                                     div()
-                                        .text_size(px(13.0 * scale))
+                                        .text_size(px(13.0))
                                         .font_weight(FontWeight::MEDIUM)
                                         .text_color(primary_fg)
                                         .child(title),
@@ -520,7 +520,7 @@ impl WacOSShell {
                                 .justify_between()
                                 .child(
                                     div()
-                                        .text_size(px(12.5 * scale))
+                                        .text_size(px(12.5))
                                         .font_weight(FontWeight::MEDIUM)
                                         .text_color(primary_fg)
                                         .child(control_title(id)),
@@ -532,7 +532,7 @@ impl WacOSShell {
                                         .gap(px(8.0 * scale))
                                         .child(
                                             div()
-                                                .text_size(px(11.0 * scale))
+                                                .text_size(px(11.0))
                                                 .text_color(secondary_fg)
                                                 .child(if available {
                                                     format!("{}%", (value * 100.0).round() as u32)
@@ -552,7 +552,7 @@ impl WacOSShell {
                                                         fade * 0.14,
                                                     )))
                                                     .hover(|s| s.bg(rgba(0xffffff28)))
-                                                    .text_size(px(10.5 * scale))
+                                                    .text_size(px(10.5))
                                                     .text_color(primary_fg)
                                                     .cursor_pointer()
                                                     .on_mouse_down(
@@ -725,7 +725,7 @@ impl WacOSShell {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .text_size(px(13.0 * scale))
+                        .text_size(px(13.0))
                         .font_weight(FontWeight::BOLD)
                         .text_color(rgb(0xffffff))
                         .cursor_pointer()
@@ -762,7 +762,7 @@ impl WacOSShell {
                 .flex()
                 .items_center()
                 .justify_center()
-                .text_size(px(12.0 * scale))
+                .text_size(px(12.0))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(rgba(color_with_alpha(0xffffff, fade * 0.94)))
                 .cursor_pointer()

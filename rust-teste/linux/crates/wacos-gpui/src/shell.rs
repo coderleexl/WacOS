@@ -1760,7 +1760,7 @@ impl WacOSShell {
                     .child(
                         div()
                             .flex_1()
-                            .text_size(px(20.0 * scale))
+                            .text_size(px(20.0))
                             .text_color(if self.query.is_empty() { muted } else { fg })
                             .child(if self.query.is_empty() {
                                 if apps_mode {
@@ -1860,7 +1860,7 @@ impl WacOSShell {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .text_size(px(14.0 * scale))
+                        .text_size(px(14.0))
                         .text_color(muted)
                         .child("未找到匹配的应用程序"),
                 );
@@ -1914,7 +1914,7 @@ impl WacOSShell {
                             })
                             .child(
                                 div()
-                                    .text_size(px(11.5 * scale))
+                                    .text_size(px(11.5))
                                     .text_color(fg)
                                     .child(label),
                             ),
@@ -1971,7 +1971,7 @@ impl WacOSShell {
                                     .flex_col()
                                     .child(
                                         div()
-                                            .text_size(px(13.5 * scale))
+                                            .text_size(px(13.5))
                                             .font_weight(FontWeight::MEDIUM)
                                             .text_color(if is_selected { rgb(0xffffff).into() } else { fg })
                                             .child(name),
@@ -1979,7 +1979,7 @@ impl WacOSShell {
                                     .when(!desc.is_empty(), |el| {
                                         el.child(
                                             div()
-                                                .text_size(px(11.0 * scale))
+                                                .text_size(px(11.0))
                                                 .text_color(if is_selected {
                                                     rgba(0xffffffcc)
                                                 } else {
@@ -2522,7 +2522,7 @@ fn category_pill(
         } else {
             0x00000010
         }))
-        .text_size(px(11.5 * scale))
+        .text_size(px(11.5))
         .text_color(if selected || dark {
             rgb(0xffffff)
         } else {

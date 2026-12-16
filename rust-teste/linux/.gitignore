@@ -1,5 +1,7 @@
 /target/
 /artifacts/
+/dist/
+*.deb
 
 __pycache__/
 *.pyc
